@@ -61,7 +61,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <Section id="about" title={`About ${S.name}`} sub={`From 4 students in ${S.since} to 1000+ learners today — built on clarity, confidence and results.`} tone="white">
+      <Section id="about" title={`About ${S.name}`} sub={`From 4 students in ${S.since} to 1000+ learners today — built on clarity, confidence and conquer.`} tone="white">
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-2xl bg-navy-800 p-7 text-white"><h3 className="text-lg font-bold text-gold-400">Vision</h3><p className="mt-3 text-slate-200">{S.vision}</p></div>
           <div className="rounded-2xl bg-gold-400/15 p-7 ring-1 ring-gold-400/40"><h3 className="text-lg font-bold text-navy-800">Mission</h3><ul className="mt-3 space-y-2.5">{S.mission.map((m) => <li key={m} className="flex gap-3 text-slate-700"><Dot />{m}</li>)}</ul></div>
