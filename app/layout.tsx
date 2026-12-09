@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "UNIC Academy — GATE · IIT JAM · JEE · NEET coaching, Tirunelveli", template: "%s" },
   description: "UNIC Academy, Tirunelveli — since 2012. Coaching for GATE, IIT JAM, JEE, NEET and Engineering subjects, with online tests, results analysis and attendance for students.",
-  openGraph: { title: "UNIC Academy", description: "Clarity · Confidence · Results", type: "website" },
+  openGraph: { title: "UNIC Academy", description: "Clarity · Confidence · CONQUER", type: "website" },
 };
 export const viewport: Viewport = { themeColor: "#091545", width: "device-width", initialScale: 1 };
 
