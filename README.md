@@ -62,7 +62,7 @@ Marking scheme (+4 / −1 by default) is set per exam; tick *Custom scheme* if a
 
 ## Pages
 - **`/` — public information page** (about, vision & mission, why UNIC, programs, success stories, YouTube channels, founder, contact). All its text is in **`lib/site.ts`** — edit that one file to change the website. Logged-in users see a “Go to my portal” button.
-- **`/login`** — login & registration (`/login?mode=register` opens registration).
+- **`/login`** — log in, or send an **admission enquiry** (`/login?mode=enquiry`). There is **no open self-registration**: student accounts are created by the academy.
 - **`/dashboard`** — student portal. **`/results/<exam>`** — question-wise review (below). **`/admin/*`** — staff.
 
 ## Result review (question-wise analysis)
@@ -86,15 +86,38 @@ Faculty see only what is theirs: **Home = “my day”** (today's classes with *
 ## Admin portal
 **Home** shows what needs attention (exams with submissions but no key, results not published, students without a batch, classes today without attendance, ungraded work) plus a *Getting set up* checklist, and a **Find a student** box in the sidebar → **student 360** page (profile, attendance by subject, exam results with review links, homework, recent sign-ins, staff notes). Sidebar groups: People · Teaching · Exams · System.
 
-## Roles
-| | student | faculty | admin |
-|---|:-:|:-:|:-:|
-| Exams, results, tasks, attendance (own) | ✓ | ✓ | ✓ |
-| Classes & attendance, homework, announcements — **own only** for faculty, everything for admin | | ✓ | ✓ |
-| Users (import/export), batches/subjects/years, timetable, programmes, exams, paper, keys, login activity, audit log, deletes | | | ✓ |
+## Mode of studying, capital names, password eye, and the ⓘ guide
+- **Mode of studying** is asked on the **enquiry form** and the **registration form**: *Online · Hybrid · Offline*. **Offline** (and **Hybrid**, which includes in-person classes) asks *“At UNIC centre or at home?”*; choosing **home** asks for the **home address**. The enquiry needs it; the admin registration form is pre-filled from the enquiry and requires it too. It is saved on the student (`study_mode`, `study_place`, and the home address in `address`) and shown on the student's profile and the admin's student page. Users added directly in *Admin → Users* can set it too (optional there).
+- **Names are always in CAPITAL letters** — the box converts as you type, and the server converts again before saving (enquiry name, student name, guardian name, bulk import, profile edits), so the data stays consistent even if someone bypasses the form. *Existing* names are not changed automatically; to convert them once, run in the SQL console: `UPDATE user_student SET name = upper(name), guardian_name = upper(guardian_name);`
+- **Password boxes have an 👁 eye button** to show / hide what is typed — on login, the student's change-password form, the admin's user form and the registration form.
+- **ⓘ “How it works”** — next to the enquiry heading on the login page, on the home page (“How admission works”) and on the admin Enquiries page — opens a guide with the 4 steps (enquiry → we call → we register → you log in) and a **side-by-side preview of the Enquiry form and the Registration form**. The Mode-of-studying buttons in the guide are live, so people can see the centre / home / address questions appear.
 
-## Database (db/schema.sql — 22 tables, re-runnable)
-- **Structure & people:** `programmes`, `academic_years`, `batches`, `subjects`, `user_student` (login table: roles, programme, batch, guardian, notes, last login), `login_attempts`, `audit_log`
+## Admission enquiries (instead of open registration)
+The public **Enquiry** form (name, mobile, class, message) saves to the `enquiries` table — no account is created. Anti-spam: a hidden field bots fill in, max 5 per hour per network, and one open enquiry per phone number. **Admin → Enquiries** lists them with status counts (New · Contacted · Follow up · Enrolled · Closed), call/email links, notes and a follow-up date (due ones appear on the admin Home). **Register as student** turns an enquiry into a real account in one step: email, class, batch, guardian, optional ID/password (a secure password is generated if left blank and shown **once** with a *Copy login details* button) — the enquiry is then marked Enrolled and linked to the new student. Phone and walk-in enquiries can be added by hand.
+
+## Roles, role mapping and switching
+Roles: **student · faculty · admin · fsadmin** (finance & accounts). A person can hold **several** (tick them in *Users → Edit*; one is the *default role at login*, stored in `user_student.user_role`; all of them are listed in `user_roles`). After login anyone with more than one role gets a **role switcher** (student dashboard header and staff sidebar) and the portal changes with the role — e.g. a founder can be Admin, Finance admin and Faculty with one login. The active role is re-checked against the database on **every request**, so removing a role takes effect immediately without logging the person out. The default role is always kept in the mapping by a database trigger; an admin cannot remove their own Admin role. Bulk import accepts several roles in one cell (`faculty|admin`, first = default).
+
+## Fees & accounting (finance admin only)
+Everything under **Collect fees / Fee plans / Fee reports** and the `/api/admin/fees/*` APIs requires the **fsadmin** role — an ordinary admin, faculty and students cannot see or call any of it (an admin who should see fees must also be given the Finance admin role). Finance actions are also left out of the normal Audit log and shown only in *Fee reports → Activity log*.
+- **Plans:** a plan is a list of instalments (name, amount, due date). **Assign** to a whole batch/programme in one click — people who already have it are skipped, and a live preview shows who will be affected.
+- **Student ledger:** each student's schedule shows every instalment as *paid / partial / pending / overdue*. Payments settle the **oldest instalment first**; discounts and scholarships are negative charges applied the same way; overpayment shows as **advance**. Add extra charges (study material…) or discounts at any time.
+- **Collect:** amount (pre-filled with what is due next), date (not in the future), mode (cash · UPI · card · bank · cheque · online), reference (required for cheques). A numbered **receipt** (`R26000001`…) with the amount in words (lakh/crore) and the balance is shown and can be printed. A repeated click with the same amount/mode within a minute is refused, so money can't be recorded twice by accident.
+- **Refunds** need a reason. **Nothing is ever deleted or edited:** a wrong payment is **cancelled with a reason** (the receipt number stays on file, stamped CANCELLED) — the database itself refuses edits and deletes of payments, and a student with money records can't be deleted, only deactivated.
+- **Reports:** Outstanding, Overdue, Collection (period, by mode, CSV), and the finance Activity log. The dashboard shows collected today / this month / this **financial year (Apr–Mar)**, outstanding, overdue, recent receipts and the most overdue students.
+- Fee amounts are calculated in whole paise, so totals never drift. Students do not see fee details anywhere in the app.
+
+## Roles & access
+| | student | faculty | admin | fsadmin |
+|---|:-:|:-:|:-:|:-:|
+| Exams, results, tasks, attendance (own) | ✓ | ✓ | ✓  |
+| Classes & attendance, homework, announcements — **own only** for faculty, everything for admin | | ✓ | ✓  |
+| Users (import/export), batches/subjects/years, timetable, programmes, exams, paper, keys, login activity, audit log, deletes | | | ✓  |
+| Fee plans, collection, receipts, fee reports & finance activity | | | | ✓ |
+
+## Database (db/schema.sql — 27 tables, re-runnable)
+- **Structure & people:** `programmes`, `academic_years`, `batches`, `subjects`, `user_student` (login table: default role, programme, batch, guardian, notes, last login), `user_roles` (every role a person may switch to), `enquiries`, `login_attempts`, `audit_log`
+- **Fees (fsadmin only):** `fee_plans`, `fee_dues`, `fee_payments` (+ receipt numbering; payments can only be cancelled, never edited or deleted)
 - **Exams:** `exams`, `exam_questions`, `exam_images`, `answer_keys`, `uniqdata` (raw submissions), `exam_results`, `exam_question_stats`
 - **Teaching:** `classes`, `attendance_records` (+ legacy `attendance`, kept only for the one-time copy), `timetable_slots`, `announcements`, `class_feedback`, `tasks`, `task_submissions`
 The schema has been executed on a real PostgreSQL: on an empty database, twice in a row, and on an old-style database with duplicate emails, odd roles and old JSON attendance (migrated correctly, newest record winning). It also checks the programme/batch trigger, the unique email/ID rules, the attendance status rule and the single-current-year rule. Duplicate or messy legacy data never makes it fail — it prints a notice and carries on.
