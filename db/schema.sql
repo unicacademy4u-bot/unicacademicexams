@@ -4,7 +4,7 @@
 -- (CREATE ... IF NOT EXISTS + ADD COLUMN IF NOT EXISTS — nothing is dropped).
 --
 --  Structure     : programmes, academic_years, batches, subjects
---  Users & login : user_student, login_attempts, audit_log
+--  Users & login : user_student, login_attempts, audit_log, enquiries
 --  Exams         : exams, exam_images, exam_questions, answer_keys, uniqdata (raw submissions), exam_results, exam_question_stats
 --  Academy       : classes, attendance_records (+ legacy attendance), timetable_slots, announcements, class_feedback, tasks, task_submissions
 -- ============================================================
@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS user_student (
   batch_id      INTEGER REFERENCES batches(batch_id) ON DELETE SET NULL,   -- the student's current batch (programme follows it automatically)
   guardian_name   VARCHAR(150),
   guardian_mobile VARCHAR(20),
-  address       TEXT,
+  address       TEXT,                                       -- home address (needed when studying at home)
+  study_mode    VARCHAR(10),                                -- online | hybrid | offline
+  study_place   VARCHAR(10),                                -- centre | home   (for offline / hybrid)
   joined_on     DATE DEFAULT CURRENT_DATE,
   notes         TEXT,                                       -- staff-only remarks, never shown to the student
   notifications_seen_at TIMESTAMPTZ,                        -- drives the unread count on the student home
@@ -92,6 +94,8 @@ ALTER TABLE user_student
   ADD COLUMN IF NOT EXISTS guardian_name   VARCHAR(150),
   ADD COLUMN IF NOT EXISTS guardian_mobile VARCHAR(20),
   ADD COLUMN IF NOT EXISTS address        TEXT,
+  ADD COLUMN IF NOT EXISTS study_mode     VARCHAR(10),
+  ADD COLUMN IF NOT EXISTS study_place    VARCHAR(10),
   ADD COLUMN IF NOT EXISTS joined_on      DATE DEFAULT CURRENT_DATE,
   ADD COLUMN IF NOT EXISTS notes          TEXT,
   ADD COLUMN IF NOT EXISTS notifications_seen_at TIMESTAMPTZ,
@@ -111,11 +115,11 @@ DO $$ BEGIN
   CREATE UNIQUE INDEX IF NOT EXISTS uq_user_student_std_id ON user_student (std_id) WHERE std_id IS NOT NULL;
 EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'Duplicate student IDs exist — fix them, then re-run to enforce unique IDs';
 END $$;
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'user_student_role_check') THEN
-    ALTER TABLE user_student ADD CONSTRAINT user_student_role_check CHECK (user_role IN ('student','faculty','admin')) NOT VALID;
-  END IF;
-END $$;
+-- roles: student | faculty | admin | fsadmin (finance & accounts). Recreated on every run so older databases pick up 'fsadmin'.
+ALTER TABLE user_student DROP CONSTRAINT IF EXISTS user_student_study_check;
+ALTER TABLE user_student ADD CONSTRAINT user_student_study_check CHECK ((study_mode IS NULL OR study_mode IN ('online','hybrid','offline')) AND (study_place IS NULL OR study_place IN ('centre','home')));
+ALTER TABLE user_student DROP CONSTRAINT IF EXISTS user_student_role_check;
+ALTER TABLE user_student ADD CONSTRAINT user_student_role_check CHECK (user_role IN ('student','faculty','admin','fsadmin')) NOT VALID;
 CREATE INDEX IF NOT EXISTS idx_user_student_programme ON user_student(programme_id);
 CREATE INDEX IF NOT EXISTS idx_user_student_role      ON user_student(user_role);
 CREATE INDEX IF NOT EXISTS idx_user_student_batch     ON user_student(batch_id);
@@ -137,6 +141,27 @@ END $f$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_user_student_sync ON user_student;
 CREATE TRIGGER trg_user_student_sync BEFORE INSERT OR UPDATE ON user_student FOR EACH ROW EXECUTE FUNCTION sync_student_programme();
 
+-- 1b2. ROLE MAPPING — one person can hold several roles (e.g. faculty + admin) and switch between them after login.
+-- user_student.user_role is the DEFAULT role used at login; user_roles lists every role the person may switch to.
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id    INTEGER NOT NULL REFERENCES user_student(user_id) ON DELETE CASCADE,
+  role       VARCHAR(20) NOT NULL CHECK (role IN ('student','faculty','admin','fsadmin')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT user_roles_pkey PRIMARY KEY (user_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_user_roles_role ON user_roles(role);
+-- the default role is always one of the mapped roles, whoever changes it
+CREATE OR REPLACE FUNCTION sync_primary_role() RETURNS trigger AS $f$
+BEGIN
+  IF NEW.user_role IN ('student','faculty','admin','fsadmin') THEN
+    INSERT INTO user_roles(user_id, role) VALUES (NEW.user_id, NEW.user_role) ON CONFLICT DO NOTHING;
+  END IF;
+  RETURN NEW;
+END $f$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_user_student_primary_role ON user_student;
+CREATE TRIGGER trg_user_student_primary_role AFTER INSERT OR UPDATE OF user_role ON user_student FOR EACH ROW EXECUTE FUNCTION sync_primary_role();
+INSERT INTO user_roles (user_id, role) SELECT user_id, user_role FROM user_student WHERE user_role IN ('student','faculty','admin','fsadmin') ON CONFLICT DO NOTHING;
+
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $f$ BEGIN NEW.updated_at = now(); RETURN NEW; END $f$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_user_student_updated ON user_student;
 CREATE TRIGGER trg_user_student_updated BEFORE UPDATE ON user_student FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -154,6 +179,46 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup ON login_attempts(identifier, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_user   ON login_attempts(user_id, created_at DESC);
+
+-- 1c2. ENQUIRIES — admission enquiries from the website (or phone / walk-in). Admin follows up, then registers the person as a student.
+CREATE TABLE IF NOT EXISTS enquiries (
+  enquiry_id       SERIAL PRIMARY KEY,
+  name             VARCHAR(150) NOT NULL,
+  mobile           VARCHAR(20)  NOT NULL,
+  email            VARCHAR(200),
+  class_name       VARCHAR(100),                  -- class / course they are interested in
+  school_name      VARCHAR(200),
+  study_mode       VARCHAR(10),                   -- online | hybrid | offline
+  study_place      VARCHAR(10),                   -- centre | home  (offline / hybrid)
+  home_address     TEXT,                          -- asked when they choose to study at home
+  message          TEXT,
+  source           VARCHAR(20)  NOT NULL DEFAULT 'website',   -- website | phone | walk-in | referral | other
+  status           VARCHAR(12)  NOT NULL DEFAULT 'new',       -- new | contacted | follow_up | enrolled | closed
+  notes            TEXT,                          -- staff notes (call outcomes etc.)
+  follow_up_on     DATE,
+  enrolled_user_id INTEGER REFERENCES user_student(user_id) ON DELETE SET NULL,   -- the student account created from this enquiry
+  ip               VARCHAR(60),                   -- website submissions only, used to stop spam
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT enquiries_status_check CHECK (status IN ('new','contacted','follow_up','enrolled','closed'))
+);
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS study_mode VARCHAR(10), ADD COLUMN IF NOT EXISTS study_place VARCHAR(10), ADD COLUMN IF NOT EXISTS home_address TEXT;
+ALTER TABLE enquiries DROP CONSTRAINT IF EXISTS enquiries_study_check;
+ALTER TABLE enquiries ADD CONSTRAINT enquiries_study_check CHECK ((study_mode IS NULL OR study_mode IN ('online','hybrid','offline')) AND (study_place IS NULL OR study_place IN ('centre','home')));
+-- 1c3. PREFERRED TIME SLOT — asked on the enquiry form and carried over to the student at registration.
+--      pref_days = days of the week the student can attend (JSON array, 1 = Monday … 7 = Sunday)
+--      pref_slot = morning | afternoon | evening | custom     pref_from / pref_to = the daily time window
+ALTER TABLE enquiries    ADD COLUMN IF NOT EXISTS pref_days JSONB, ADD COLUMN IF NOT EXISTS pref_slot VARCHAR(10), ADD COLUMN IF NOT EXISTS pref_from TIME, ADD COLUMN IF NOT EXISTS pref_to TIME;
+ALTER TABLE user_student ADD COLUMN IF NOT EXISTS pref_days JSONB, ADD COLUMN IF NOT EXISTS pref_slot VARCHAR(10), ADD COLUMN IF NOT EXISTS pref_from TIME, ADD COLUMN IF NOT EXISTS pref_to TIME;
+ALTER TABLE enquiries    DROP CONSTRAINT IF EXISTS enquiries_slot_check;
+ALTER TABLE enquiries    ADD CONSTRAINT enquiries_slot_check    CHECK (pref_slot IS NULL OR pref_slot IN ('morning','afternoon','evening','custom'));
+ALTER TABLE user_student DROP CONSTRAINT IF EXISTS user_student_slot_check;
+ALTER TABLE user_student ADD CONSTRAINT user_student_slot_check CHECK (pref_slot IS NULL OR pref_slot IN ('morning','afternoon','evening','custom'));
+CREATE INDEX IF NOT EXISTS idx_enquiries_status  ON enquiries(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_enquiries_mobile  ON enquiries(mobile);
+CREATE INDEX IF NOT EXISTS idx_enquiries_ip      ON enquiries(ip, created_at DESC);
+DROP TRIGGER IF EXISTS trg_enquiries_updated ON enquiries;
+CREATE TRIGGER trg_enquiries_updated BEFORE UPDATE ON enquiries FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- 1d. AUDIT LOG — who changed what (users, exams, keys, results, structure)
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -432,3 +497,74 @@ DO $$ BEGIN
     ALTER TABLE task_submissions ADD CONSTRAINT task_submissions_task_id_std_id_key UNIQUE (task_id, std_id);
   END IF;
 END $$;
+
+-- ============================================================
+-- 7. FEES (accounting) — readable ONLY through the fsadmin role. Money records are never deleted:
+--    a wrong payment is CANCELLED with a reason (the receipt number stays on file), so the books always add up.
+-- ============================================================
+CREATE SEQUENCE IF NOT EXISTS fee_receipt_seq START 1;
+
+-- a fee plan = a named list of instalments, e.g. "JEE 2026-27 · Full fee"
+CREATE TABLE IF NOT EXISTS fee_plans (
+  plan_id      SERIAL PRIMARY KEY,
+  name         VARCHAR(150) NOT NULL,
+  programme_id INTEGER REFERENCES programmes(programme_id) ON DELETE SET NULL,
+  batch_id     INTEGER REFERENCES batches(batch_id) ON DELETE SET NULL,
+  year_id      INTEGER REFERENCES academic_years(year_id) ON DELETE SET NULL,
+  installments JSONB NOT NULL DEFAULT '[]'::jsonb,         -- [{"label":"Term 1","amount":15000,"due_date":"2026-06-15"}, …]
+  total_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  description  TEXT,
+  active       BOOLEAN NOT NULL DEFAULT true,
+  created_by   VARCHAR(150),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- what a student owes: one row per instalment / extra charge / discount
+CREATE TABLE IF NOT EXISTS fee_dues (
+  due_id     SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES user_student(user_id) ON DELETE CASCADE,
+  plan_id    INTEGER REFERENCES fee_plans(plan_id) ON DELETE SET NULL,
+  label      VARCHAR(150) NOT NULL,
+  amount     NUMERIC(12,2) NOT NULL CHECK (amount <> 0),   -- positive = charge · negative = discount / scholarship / waiver
+  due_date   DATE,
+  note       TEXT,
+  created_by VARCHAR(150),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fee_dues_user ON fee_dues(user_id, due_date);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fee_dues_plan_label ON fee_dues(user_id, plan_id, label) WHERE plan_id IS NOT NULL;   -- a plan can't be assigned twice
+
+-- what a student paid (or was refunded)
+CREATE TABLE IF NOT EXISTS fee_payments (
+  payment_id        SERIAL PRIMARY KEY,
+  receipt_no        VARCHAR(20) NOT NULL UNIQUE DEFAULT ('R' || to_char(now(), 'YY') || lpad(nextval('fee_receipt_seq')::text, 6, '0')),
+  user_id           INTEGER NOT NULL REFERENCES user_student(user_id) ON DELETE RESTRICT,   -- a person with money records can't be deleted, only deactivated
+  kind              VARCHAR(8)  NOT NULL DEFAULT 'payment' CHECK (kind IN ('payment','refund')),
+  amount            NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+  paid_on           DATE NOT NULL DEFAULT CURRENT_DATE,
+  mode              VARCHAR(10) NOT NULL CHECK (mode IN ('cash','upi','card','bank','cheque','online')),
+  reference         VARCHAR(100),                       -- UPI / transaction / cheque number
+  note              TEXT,
+  collected_by_id   INTEGER,
+  collected_by_name VARCHAR(150),
+  status            VARCHAR(10) NOT NULL DEFAULT 'received' CHECK (status IN ('received','cancelled')),
+  cancelled_reason  TEXT,
+  cancelled_at      TIMESTAMPTZ,
+  cancelled_by      VARCHAR(150),
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fee_payments_user ON fee_payments(user_id, paid_on DESC);
+CREATE INDEX IF NOT EXISTS idx_fee_payments_date ON fee_payments(paid_on);
+
+CREATE OR REPLACE FUNCTION fee_payments_guard() RETURNS trigger AS $f$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Fee payments cannot be deleted — cancel the payment instead'; END IF;
+  IF NEW.user_id <> OLD.user_id OR NEW.amount <> OLD.amount OR NEW.kind <> OLD.kind OR NEW.paid_on <> OLD.paid_on
+     OR NEW.mode <> OLD.mode OR NEW.receipt_no <> OLD.receipt_no THEN
+    RAISE EXCEPTION 'A recorded payment cannot be edited — cancel it and enter a new one';
+  END IF;
+  IF OLD.status = 'cancelled' AND NEW.status <> 'cancelled' THEN RAISE EXCEPTION 'A cancelled payment cannot be restored'; END IF;
+  RETURN NEW;
+END $f$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_fee_payments_guard ON fee_payments;
+CREATE TRIGGER trg_fee_payments_guard BEFORE UPDATE OR DELETE ON fee_payments FOR EACH ROW EXECUTE FUNCTION fee_payments_guard();

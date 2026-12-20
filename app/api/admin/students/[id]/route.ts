@@ -11,7 +11,7 @@ export const GET = (_: Request, { params }: { params: { id: string } }) => safe(
   const g = await guard("admin"); if (g.error) return g.error;
   const id = Number(params.id);
   const u = (await hasura<{ user_student_by_pk: any }>(
-    `query($id:Int!){ user_student_by_pk(user_id:$id){ user_id name email_id std_id mobile dob class_name school_name school_venue user_role active_status programme_id batch_id guardian_name guardian_mobile address joined_on notes last_login_at created_at } }`, { id })).user_student_by_pk;
+    `query($id:Int!){ user_student_by_pk(user_id:$id){ user_id name email_id std_id mobile dob class_name school_name school_venue user_role active_status programme_id batch_id study_mode study_place pref_days pref_slot pref_from pref_to guardian_name guardian_mobile address joined_on notes last_login_at created_at } }`, { id })).user_student_by_pk;
   if (!u) return fail("User not found", 404);
 
   const [names, att, results, logins] = await Promise.all([

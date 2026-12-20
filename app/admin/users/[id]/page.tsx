@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { fmtDate, useApi } from "@/lib/client";
 import { Loading, PageHead } from "@/components/admin/ui";
+import { studyLabel } from "@/lib/study";
+import { slotLabel } from "@/lib/timeslot";
 
 const pct = (n: number | null) => (n === null ? "—" : `${n}%`);
 
@@ -26,7 +28,7 @@ export default function Student360() {
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-4">
           <Row k="Programme" v={d.programme} /><Row k="Batch" v={d.batch} /><Row k="Class" v={u.class_name} /><Row k="School" v={u.school_name} />
           <Row k="Email" v={u.email_id} /><Row k="Mobile" v={u.mobile} /><Row k="Date of birth" v={u.dob ? fmtDate(u.dob) : ""} /><Row k="Joined" v={u.joined_on ? fmtDate(u.joined_on) : ""} />
-          <Row k="Guardian" v={u.guardian_name} /><Row k="Guardian mobile" v={u.guardian_mobile} /><Row k="Last login" v={u.last_login_at ? fmtDate(u.last_login_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never"} /><Row k="Centre" v={u.school_venue} />
+          <Row k="Mode of studying" v={studyLabel(u.study_mode, u.study_place)} /><Row k="Guardian" v={u.guardian_name} /><Row k="Guardian mobile" v={u.guardian_mobile} /><Row k="Last login" v={u.last_login_at ? fmtDate(u.last_login_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never"} /><Row k="Centre" v={u.school_venue} /><Row k="Preferred time slot" v={slotLabel(u)} />
         </dl>
         {u.address && <p className="mt-4 text-sm text-slate-600"><b>Address:</b> {u.address}</p>}
         {u.notes && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>Staff notes:</b> {u.notes}</p>}
