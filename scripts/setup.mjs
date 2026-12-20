@@ -24,7 +24,7 @@ console.log("1/6 creating tables …");
 await sql(fs.readFileSync("db/schema.sql", "utf8"));
 
 console.log("2/6 tracking tables in Hasura …");
-for (const t of ["programmes", "exams", "exam_images", "exam_questions", "answer_keys", "exam_results", "exam_question_stats", "class_feedback", "classes", "attendance", "tasks", "task_submissions", "user_student", "uniqdata", "login_attempts", "audit_log", "academic_years", "batches", "subjects", "attendance_records", "timetable_slots", "announcements"]) {
+for (const t of ["programmes", "exams", "exam_images", "exam_questions", "answer_keys", "exam_results", "exam_question_stats", "class_feedback", "classes", "attendance", "tasks", "task_submissions", "user_student", "uniqdata", "login_attempts", "audit_log", "academic_years", "batches", "subjects", "attendance_records", "timetable_slots", "announcements", "enquiries", "user_roles", "fee_plans", "fee_dues", "fee_payments"]) {
   const r = await post("/v1/metadata", { type: "pg_track_table", args: { source: "default", table: { schema: "public", name: t } } });
   if (!r.ok && !/already tracked/i.test(JSON.stringify(r.json))) console.log("   ! could not track", t, r.json.error ?? "");
 }

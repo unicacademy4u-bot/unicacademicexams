@@ -53,6 +53,8 @@ export const GET = () => safe(async () => {
     subs: uniqdata{ exam_module }
     classes_today: classes(where:{class_date:{_eq:$t}}){ id subject class_status }
     ungraded: task_submissions_aggregate(where:{graded_at:{_is_null:true}}){ aggregate{ count } }
+    enq_new: enquiries_aggregate(where:{status:{_eq:"new"}}){ aggregate{ count } }
+    enq_due: enquiries_aggregate(where:{status:{_in:["contacted","follow_up"]}, follow_up_on:{_lte:$t}}){ aggregate{ count } }
   }`, { t: today });
 
   const markedToday = d.classes_today.length ? (await hasura<{ attendance_records: { class_id: number }[] }>(`query($i:[Int!]){ attendance_records(where:{class_id:{_in:$i}}){ class_id } }`, { i: d.classes_today.map((c: any) => c.id) })).attendance_records : [];
@@ -66,6 +68,7 @@ export const GET = () => safe(async () => {
     counts: { students: d.students.aggregate.count, staff: d.staff.aggregate.count, openExams: d.open.length, classesToday: d.classes_today.length, ungraded: d.ungraded.aggregate.count },
     attention: {
       noBatch: d.noBatch.aggregate.count,
+      newEnquiries: d.enq_new.aggregate.count, followUps: d.enq_due.aggregate.count,
       needsKey: needsKey.map((e: any) => ({ module: e.exam_module, name: e.exam_name, submissions: subCount.get(e.exam_module) })),
       notPublished: notPublished.map((e: any) => ({ module: e.exam_module, name: e.exam_name })),
       classesNoAttendance: d.classes_today.filter((c: any) => !/cancel|postpone/i.test(c.class_status ?? "") && !markedToday.some((m) => m.class_id === c.id)).length,

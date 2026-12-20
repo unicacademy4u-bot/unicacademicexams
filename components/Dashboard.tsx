@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Logo from "./Logo";
+import RoleSwitcher from "./RoleSwitcher";
 import ExamsPanel from "./ExamsPanel";
 import ResultsPanel from "./ResultsPanel";
 import AttendancePanel from "./AttendancePanel";
@@ -15,7 +16,7 @@ import type { PublicExam } from "@/lib/exams";
 export type Tab = "home" | "exams" | "results" | "tasks" | "attendance" | "profile";
 const TABS: [Tab, string][] = [["home", "Home"], ["exams", "Exams"], ["results", "My results"], ["tasks", "Homework"], ["attendance", "Attendance"], ["profile", "Profile"]];
 
-export default function Dashboard({ user, exams }: { user: { name: string; stdId: string; className: string; role: string; programme: string; batch: string }; exams: PublicExam[] }) {
+export default function Dashboard({ user, exams }: { user: { name: string; stdId: string; className: string; role: string; roles: string[]; programme: string; batch: string }; exams: PublicExam[] }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("home");
   const [home, setHome] = useState<HomeData | null>(null);
@@ -50,7 +51,7 @@ export default function Dashboard({ user, exams }: { user: { name: string; stdId
               <div className="font-semibold">{user.name}</div>
               <div className="text-brand-100/70">{[user.stdId, user.batch || user.programme || user.className].filter(Boolean).join(" · ")}</div>
             </button>
-            {user.role !== "student" && <Link href="/admin" className="rounded-lg bg-gold-400 px-3 py-1.5 text-xs font-bold text-brand-900">Staff portal</Link>}
+            <RoleSwitcher roles={user.roles} current={user.role} />
             <button onClick={logout} className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20">Log out</button>
           </div>
         </div>

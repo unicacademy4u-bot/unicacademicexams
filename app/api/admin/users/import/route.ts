@@ -3,6 +3,8 @@ import { guard } from "@/lib/auth";
 import { hashPassword, randomPassword } from "@/lib/password";
 import { programmeCodeFor } from "@/lib/programme";
 import { audit } from "@/lib/audit";
+import { properName } from "@/lib/names";
+import { ALL_ROLES, type Role } from "@/lib/auth";
 import { fail, ok, safe } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -37,16 +39,18 @@ export const POST = (req: Request) => safe(async () => {
   const haveEmail = new Set(existing.map((x) => x.email_id.toLowerCase())), haveStd = new Set(existing.map((x) => x.std_id).filter(Boolean));
 
   const skipped: { row: number; name: string; reason: string }[] = [];
-  const objects: Record<string, unknown>[] = [], plain: string[] = [];
+  const objects: Record<string, unknown>[] = [], plain: string[] = [], extraRoles: Role[][] = [];
   const seenEmail = new Set<string>(), seenStd = new Set<string>();
 
   rows.forEach((r, i) => {
-    const n = i + 1, name = String(r.name ?? "").trim(), email = String(r.email_id ?? "").trim().toLowerCase();
+    const n = i + 1, name = properName(r.name), email = String(r.email_id ?? "").trim().toLowerCase();
     const why = (reason: string) => skipped.push({ row: n, name: name || email || "(blank)", reason });
     if (!name || !email) return why("name and email are required");
     if (!/^\S+@\S+\.\S+$/.test(email)) return why("invalid email");
-    const role = (r.user_role ?? "student").toString().trim().toLowerCase() || "student";
-    if (!["student", "faculty", "admin"].includes(role)) return why("role must be student, faculty or admin");
+    const rolesIn = (r.user_role ?? "student").toString().toLowerCase().split(/[|;/]/).map((x) => x.trim()).filter(Boolean);   // "faculty|admin" = two roles, the first is the default
+    if (!rolesIn.length) rolesIn.push("student");
+    if (rolesIn.some((x) => !ALL_ROLES.includes(x as Role))) return why("role must be student, faculty, admin or fsadmin (several: faculty|admin)");
+    const role = rolesIn[0];
     const std = String(r.std_id ?? "").trim();
     if (haveEmail.has(email) || seenEmail.has(email)) return why("email already exists");
     if (std && (haveStd.has(std) || seenStd.has(std))) return why("student ID already exists");
@@ -64,17 +68,19 @@ export const POST = (req: Request) => safe(async () => {
     seenEmail.add(email); if (std) seenStd.add(std);
     const o: Record<string, unknown> = {
       name, email_id: email, mobile: r.mobile?.trim() || null, class_name: r.class_name?.trim() || null, school_name: r.school_name?.trim() || null,
-      dob, guardian_name: r.guardian_name?.trim() || null, guardian_mobile: r.guardian_mobile?.trim() || null,
+      dob, guardian_name: properName(r.guardian_name) || null, guardian_mobile: r.guardian_mobile?.trim() || null,
       programme_id: role === "student" ? programme_id : null, batch_id: role === "student" ? batch_id : null, user_role: role, active_status: true, password: hashPassword(pw),
     };
     if (std) o.std_id = std;
-    objects.push(o); plain.push(r.password?.trim() ? "" : pw);   // remember only the generated ones
+    objects.push(o); extraRoles.push(rolesIn as Role[]); plain.push(r.password?.trim() ? "" : pw);   // remember only the generated ones
   });
 
   const credentials: { name: string; email: string; student_id: string; password: string }[] = [];
   if (objects.length) {
-    const d = await hasura<{ insert_user_student: { returning: { name: string; email_id: string; std_id: string }[] } }>(
-      `mutation($o:[user_student_insert_input!]!){ insert_user_student(objects:$o){ returning{ name email_id std_id } } }`, { o: objects });
+    const d = await hasura<{ insert_user_student: { returning: { user_id: number; name: string; email_id: string; std_id: string }[] } }>(
+      `mutation($o:[user_student_insert_input!]!){ insert_user_student(objects:$o){ returning{ user_id name email_id std_id } } }`, { o: objects });
+    const mapped = d.insert_user_student.returning.flatMap((u, i) => extraRoles[i].slice(1).map((role) => ({ user_id: u.user_id, role })));   // the default role is mapped by the database
+    if (mapped.length) await hasura(`mutation($o:[user_roles_insert_input!]!){ insert_user_roles(objects:$o, on_conflict:{constraint:user_roles_pkey, update_columns:[]}){ affected_rows } }`, { o: mapped });
     d.insert_user_student.returning.forEach((u, i) => { if (plain[i]) credentials.push({ name: u.name, email: u.email_id, student_id: u.std_id, password: plain[i] }); });
   }
   await audit(g.user, "user.import", "user", undefined, { created: objects.length, skipped: skipped.length });

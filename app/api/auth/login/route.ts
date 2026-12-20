@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     ]);
 
     setSession({ id: u.user_id });
-    return ok({ role: u.user_role ?? "student" });
+    return ok({ role: u.user_role ?? "student", target: ({ student: "/dashboard", fsadmin: "/admin/fees" } as Record<string, string>)[u.user_role ?? "student"] ?? "/admin" });
   } catch (e) {
     console.error("login", e);
     return fail("Server error. Please try again.", 500);

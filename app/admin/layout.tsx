@@ -8,5 +8,5 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await currentUser();
   if (!user) redirect("/login");
   if (user.role === "student") redirect("/dashboard");
-  return <AdminShell user={{ name: user.name, role: user.role }}>{children}</AdminShell>;
+  return <AdminShell user={{ name: user.name, role: user.role, roles: user.roles }}>{children}</AdminShell>;
 }

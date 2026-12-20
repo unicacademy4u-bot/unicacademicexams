@@ -48,7 +48,7 @@ export default function PaperPreview() {
         </div>
       </div>
 
-      <div className="mb-6 hidden text-center print:block"><h1 className="text-xl font-bold">{paper.data.exam.name}</h1><p className="text-sm text-slate-500">UNIC Academy · {qs.length} questions</p></div>
+      <div className="mb-6 hidden text-center print:block"><h1 className="text-xl font-bold">{paper.data.exam.name}</h1><p className="text-sm text-slate-500">UNIC Academy · {qs.length} questions</p><p className="mt-1 text-xs font-bold tracking-widest text-slate-400">CLARITY 🧠 CONFIDENCE 💪🏽 CONQUER 🏆</p></div>
 
       {sections.map(([name, list]) => (
         <section key={name} id={`sec-${encodeURIComponent(name)}`} className="mb-10 scroll-mt-6">

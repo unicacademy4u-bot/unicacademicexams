@@ -64,7 +64,7 @@ export default function Home() {
   /* ───────── admin ───────── */
   const a = data.attention, c = data.counts;
   const pending = data.setup.filter((s: any) => !s.done);
-  const anyAttention = a.noBatch || a.needsKey.length || a.notPublished.length || a.classesNoAttendance || a.ungraded;
+  const anyAttention = a.newEnquiries || a.followUps || a.noBatch || a.needsKey.length || a.notPublished.length || a.classesNoAttendance || a.ungraded;
   return (
     <>
       <PageHead title={`${hello}, ${data.name.split(" ")[0]}`} sub="Here is what needs your attention today.">
@@ -80,6 +80,8 @@ export default function Home() {
         <h2 className="mb-3 text-lg font-bold">Needs attention</h2>
         {!anyAttention ? <p className="card text-sm text-emerald-700">✓ Everything is up to date.</p> : (
           <div className="grid gap-3 lg:grid-cols-2">
+            {a.newEnquiries > 0 && <Attn n={a.newEnquiries} label="new admission enquiries to call back" href="/admin/enquiries" cta="Open" />}
+            {a.followUps > 0 && <Attn n={a.followUps} label="enquiry follow-ups due today or overdue" href="/admin/enquiries" cta="Follow up" />}
             {a.needsKey.map((e: any) => <Attn key={e.module} n={e.submissions} label={`${e.name} — ${e.submissions} submissions, no answer key yet`} href={`/admin/exams/${e.module}`} cta="Upload key" />)}
             {a.notPublished.map((e: any) => <Attn key={e.module} n="!" label={`${e.name} — results not published to students`} href={`/admin/exams/${e.module}`} cta="Publish" />)}
             {a.noBatch > 0 && <Attn n={a.noBatch} label="students are not in a batch" href="/admin/users?batch_id=none" cta="Assign" />}
