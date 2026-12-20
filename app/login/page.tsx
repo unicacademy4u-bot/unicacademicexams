@@ -17,8 +17,15 @@ export default async function LoginPage({ searchParams }: { searchParams: { mode
         <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-gold-500/20 blur-3xl" />
         <Logo light />
         <div className="relative">
-          <h1 className="text-4xl font-extrabold leading-tight">Practise like it&apos;s<br />the real exam.</h1>
-          <p className="mt-4 max-w-md text-slate-300">Weekly tests, question-wise review, class attendance and tasks — all in one login.</p>
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-gold-400">Since {SITE.since} · {SITE.place}</p>
+          <h1 className="mt-3 text-4xl font-extrabold leading-tight">Empowering students for<br /><span className="text-gold-400">GATE · IIT JAM · JEE · NEET</span></h1>
+          <p className="mt-4 max-w-md text-slate-300">Expert faculty, personal mentoring and regular evaluation — from the basics to advanced level, in online and offline classes.</p>
+          <ul className="mt-6 grid max-w-md grid-cols-2 gap-x-6 gap-y-2 text-sm text-slate-200">
+            {SITE.why.map(([t]) => <li key={t} className="flex items-center gap-2"><span className="text-gold-400">✓</span>{t}</li>)}
+          </ul>
+          <div className="mt-8 flex max-w-md gap-8">
+            {SITE.stats.filter(([, l]) => l !== "Founded").map(([n, l]) => <div key={l}><div className="text-2xl font-extrabold text-gold-400">{n}</div><div className="text-xs uppercase tracking-wide text-slate-300">{l}</div></div>)}
+          </div>
         </div>
         <div className="relative space-y-3"><p className="text-sm font-bold tracking-[0.15em] text-gold-400">{SITE.tagline}</p><Link href="/" className="block text-sm text-slate-300 hover:text-gold-400">← About UNIC Academy</Link></div>
       </section>
