@@ -2,10 +2,12 @@ import "server-only";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 
-export type SessionUser = { id: number };
+/** `role` is the role the person has switched to (checked against their mapped roles on every request). */
+export type SessionUser = { id: number; role?: string };
 
 const SESSION_COOKIE = "unic_session";
 const SESSION_DAYS = 7;
+
 
 function secret() {
   const s = process.env.SESSION_SECRET;

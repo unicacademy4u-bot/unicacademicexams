@@ -4,7 +4,12 @@
  */
 export const SITE = {
   name: "UNIC Academy",
-  tagline: "Clarity · Confidence · Results",
+  tagline: "CLARITY 🧠 CONFIDENCE 💪🏽 CONQUER 🏆",
+  pillars: [
+    ["CLARITY", "🧠", "Every concept explained from the basics, until nothing is left unclear."],
+    ["CONFIDENCE", "💪🏽", "Regular tests, personal mentoring and practice that build exam-day confidence."],
+    ["CONQUER", "🏆", "Turn the preparation into a rank, an admission and a career."],
+  ],
   since: 2012,
   place: "Tirunelveli, Tamil Nadu",
   headline: "Empowering students for GATE · IIT JAM · JEE · NEET",
